@@ -29,6 +29,12 @@
 				Returns [code]true[/code] if hand removal is enabled; otherwise, [code]false[/code].
 			</description>
 		</method>
+		<method name="get_reprojected_depth_rd_texture" qualifiers="const">
+			<return type="RID" />
+			<description>
+				Returns the local [RenderingDevice] RID of the stereo reprojected environment-depth texture. This method is intended for compositor render callbacks running on the render thread. It returns an invalid RID while the texture is unavailable.
+			</description>
+		</method>
 		<method name="is_environment_depth_started">
 			<return type="bool" />
 			<description>

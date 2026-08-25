@@ -625,6 +625,7 @@ void OpenXRMetaEnvironmentDepthExtension::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_hand_removal_enabled"), &OpenXRMetaEnvironmentDepthExtension::get_hand_removal_enabled);
 
 	ClassDB::bind_method(D_METHOD("get_environment_depth_map_async", "callback"), &OpenXRMetaEnvironmentDepthExtension::get_environment_depth_map_async);
+	ClassDB::bind_method(D_METHOD("get_reprojected_depth_rd_texture"), &OpenXRMetaEnvironmentDepthExtension::get_reprojected_depth_rd_texture);
 
 	ADD_SIGNAL(MethodInfo("openxr_meta_environment_depth_started"));
 	ADD_SIGNAL(MethodInfo("openxr_meta_environment_depth_stopped"));
@@ -1726,6 +1727,10 @@ void OpenXRMetaEnvironmentDepthExtension::_dispatch_depth_reprojection_rt(uint32
 
 Vector2i OpenXRMetaEnvironmentDepthExtension::get_environment_depth_texture_size() const {
 	return Vector2i(depth_swapchain_width.load(), depth_swapchain_height.load());
+}
+
+RID OpenXRMetaEnvironmentDepthExtension::get_reprojected_depth_rd_texture() const {
+	return depth_reprojection.reprojected_depth_rd_texture;
 }
 
 void OpenXRMetaEnvironmentDepthExtension::get_environment_depth_map_async(const Callable &p_callback) {

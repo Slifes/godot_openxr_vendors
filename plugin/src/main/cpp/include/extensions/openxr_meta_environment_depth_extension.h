@@ -95,6 +95,7 @@ public:
 	void set_reprojection_active(bool p_active);
 
 	Vector2i get_environment_depth_texture_size() const;
+	RID get_reprojected_depth_rd_texture() const;
 
 	void get_environment_depth_map_async(const Callable &p_callback);
 
