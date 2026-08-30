@@ -50,6 +50,7 @@ class OpenXRMetaEnvironmentDepth : public VisualInstance3D {
 
 	bool mask_filter_enabled = false;
 	float mask_filter_bias = 0.01;
+	float mask_filter_grow = 0.0;
 	float mask_filter_resolution_scale = 1.0;
 	float mask_filter_update_rate = 30.0;
 	float mask_filter_world_scale = 1.0;
@@ -105,6 +106,8 @@ public:
 
 	void set_mask_filter_bias(float p_bias);
 	float get_mask_filter_bias() const;
+	void set_mask_filter_grow(float p_grow);
+	float get_mask_filter_grow() const;
 
 	void set_mask_filter_resolution_scale(float p_scale);
 	float get_mask_filter_resolution_scale() const;

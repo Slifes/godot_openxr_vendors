@@ -99,16 +99,17 @@ Register one or more ``MeshInstance3D`` nodes and enable the filter:
 
 		environment_depth.add_mask_mesh(floor_mesh)
 		environment_depth.mask_filter_bias = 0.01
+		environment_depth.mask_filter_grow = 0.02
 		environment_depth.mask_filter_resolution_scale = 0.5
 		environment_depth.mask_filter_enabled = true
 
-The registered mesh is rendered to a side-by-side stereo depth atlas using the Meta depth sensor projection. Both eyes are processed by one auxiliary viewport. The bias moves the rendered mask toward the depth camera by ``mask_filter_bias`` meters before the mask is compared with the measured environment surface. Matching environment-depth pixels are not written to Godot's depth buffer. Real geometry meaningfully closer than the mask remains in the depth map.
+The registered mesh is rendered to a side-by-side stereo depth atlas using the Meta depth sensor projection. Both eyes are processed by one auxiliary viewport. ``mask_filter_grow`` offsets the mask vertices along their normals before projection, while the bias moves the rendered mask toward the depth camera by ``mask_filter_bias`` meters before the mask is compared with the measured environment surface. Matching environment-depth pixels are not written to Godot's depth buffer. Real geometry meaningfully closer than the mask remains in the depth map.
 
 The filter runs entirely on the GPU and does not modify ``META_ENVIRONMENT_DEPTH_TEXTURE``. Custom shaders sampling that global texture still receive the original map. On Vulkan, the Meta depth and stereo mask atlas are combined once at environment-depth resolution whenever either input changes. The fullscreen reprojection pass then samples only that compact filtered texture instead of sampling both inputs for every display pixel. OpenGL uses a per-fragment compatibility fallback.
 
 The current implementation checks the mesh resource and global transform every frame, but only sends changes to the rendering server. It does not copy skeleton or blend-shape deformation, so it is intended primarily for room meshes, floors, walls, furniture, and other static or rigid geometry.
 
-Masking large or overlapping meshes increases GPU cost because every registered mesh is rendered once per eye inside the atlas. Use the smallest mesh set that describes the surfaces you want to remove. Lowering ``mask_filter_resolution_scale`` reduces the number of mask pixels; ``0.5`` is a useful starting point on standalone headsets. A large bias can incorrectly remove hands or objects that are very close to a masked surface.
+Masking large or overlapping meshes increases GPU cost because every registered mesh is rendered once per eye inside the atlas. Use the smallest mesh set that describes the surfaces you want to remove. Lowering ``mask_filter_resolution_scale`` reduces the number of mask pixels; ``0.5`` is a useful starting point on standalone headsets. Large grow or bias values can incorrectly remove hands or objects that are very close to a masked surface.
 
 If that isn't flexible enough for your needs, you can write your own shaders that directly use the environment depth data.
 

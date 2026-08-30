@@ -55,6 +55,9 @@
 		<member name="mask_filter_bias" type="float" setter="set_mask_filter_bias" getter="get_mask_filter_bias" default="0.01">
 			Distance, in meters along the depth camera view, that the mask is moved toward the camera before comparison. Increase this value if imperfect room meshes leave small patches of environment depth. Large values can also remove hands or other real geometry close to the masked surface.
 		</member>
+		<member name="mask_filter_grow" type="float" setter="set_mask_filter_grow" getter="get_mask_filter_grow" default="0.0">
+			Offsets mask vertices along their normals, in meters. Positive values grow room meshes toward the room interior when their normals face inward. Use a small value to compensate for spatial-mesh surfaces that sit behind the measured environment depth and to reduce cracks around mesh boundaries. Excessive values can remove hands or objects close to a masked surface.
+		</member>
 		<member name="mask_filter_enabled" type="bool" setter="set_mask_filter_enabled" getter="get_mask_filter_enabled" default="false">
 			Enables the mask mesh filter. At least one mesh must have been registered with [method add_mask_mesh]. This allocates one auxiliary viewport containing a side-by-side stereo depth atlas.
 		</member>

@@ -54,10 +54,20 @@ global uniform highp mat4 META_ENVIRONMENT_DEPTH_PROJECTION_VIEW_RIGHT;
 global uniform highp vec2 META_ENVIRONMENT_DEPTH_Z_BUFFER_PARAMS;
 uniform int mask_view_index = 0;
 uniform highp float mask_filter_bias = 0.01;
+uniform highp float mask_filter_grow = 0.0;
+varying highp vec2 mask_eye_clip_xw;
 
 void vertex() {
 	highp mat4 projection_view = mask_view_index == 0 ? META_ENVIRONMENT_DEPTH_PROJECTION_VIEW_LEFT : META_ENVIRONMENT_DEPTH_PROJECTION_VIEW_RIGHT;
-	highp vec4 clip_position = projection_view * MODEL_MATRIX * vec4(VERTEX, 1.0);
+	highp vec3 mask_position = VERTEX;
+	highp float normal_length_squared = dot(NORMAL, NORMAL);
+	if (mask_filter_grow != 0.0 && normal_length_squared > 0.000001) {
+		mask_position += NORMAL * inversesqrt(normal_length_squared) * mask_filter_grow;
+	}
+	highp vec4 clip_position = projection_view * MODEL_MATRIX * vec4(mask_position, 1.0);
+	// Preserve the original eye-local X/W before compressing the eye into its
+	// atlas half. The hardware clip bounds below apply to the full atlas.
+	mask_eye_clip_xw = clip_position.xw;
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	// Keep Meta's OpenGL Y orientation because the mask is sampled with the
 	// raw environment-depth UVs. Only convert conventional OpenGL depth
@@ -70,10 +80,23 @@ void vertex() {
 	POSITION = clip_position;
 }
 
+// Pack normalized depth into RGB8. The LDR viewport converts linear shader
+// output to sRGB before storing it, so fragment() precompensates the packed
+// channels to keep the stored UNORM8 bytes numeric and linear.
+const highp float MASK_DEPTH_PACK_BASE = 255.0;
+
 vec3 encode_depth(highp float depth) {
-	highp vec3 encoded = fract(clamp(depth, 0.0, 1.0 - 1.0 / 16581375.0) * vec3(1.0, 255.0, 65025.0));
-	encoded -= encoded.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+	highp vec3 encoded = fract(clamp(depth, 0.0, 1.0 - 1.0 / 16581375.0) * vec3(1.0, MASK_DEPTH_PACK_BASE, MASK_DEPTH_PACK_BASE * MASK_DEPTH_PACK_BASE));
+	encoded -= encoded.yzz * vec3(1.0 / MASK_DEPTH_PACK_BASE, 1.0 / MASK_DEPTH_PACK_BASE, 0.0);
 	return encoded;
+}
+
+vec3 srgb_to_linear(vec3 color) {
+	const highp vec3 a = vec3(0.055);
+	return mix(
+			pow((color + a) / (vec3(1.0) + a), vec3(2.4)),
+			color / 12.92,
+			lessThan(color, vec3(0.04045)));
 }
 
 highp float to_linear_depth(highp float non_linear_depth) {
@@ -87,6 +110,13 @@ highp float to_non_linear_depth(highp float linear_depth) {
 }
 
 void fragment() {
+	// Compressing clip-space X into half an atlas also compresses the eye's
+	// frustum bounds. Explicitly reject fragments outside the original eye so
+	// one eye can never write into the other eye's atlas region.
+	if (mask_eye_clip_xw.y <= 0.0 || abs(mask_eye_clip_xw.x) > mask_eye_clip_xw.y) {
+		discard;
+	}
+
 	highp float mask_depth = FRAGCOORD.z;
 #if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 	// Meta depth is conventional (near 0, far 1), while Godot's Vulkan depth
@@ -98,7 +128,9 @@ void fragment() {
 	highp float linear_depth = to_linear_depth(mask_depth);
 	highp float biased_linear_depth = max(linear_depth - mask_filter_bias, 0.00001);
 	mask_depth = to_non_linear_depth(biased_linear_depth);
-	ALBEDO = encode_depth(mask_depth);
+	// Godot's LDR tonemap applies the inverse linear-to-sRGB transform. This
+	// makes the final RGB8 values match encode_depth() without enabling HDR.
+	ALBEDO = srgb_to_linear(encode_depth(mask_depth));
 }
 )";
 
@@ -119,6 +151,8 @@ void OpenXRMetaEnvironmentDepth::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_mask_filter_enabled"), &OpenXRMetaEnvironmentDepth::get_mask_filter_enabled);
 	ClassDB::bind_method(D_METHOD("set_mask_filter_bias", "bias"), &OpenXRMetaEnvironmentDepth::set_mask_filter_bias);
 	ClassDB::bind_method(D_METHOD("get_mask_filter_bias"), &OpenXRMetaEnvironmentDepth::get_mask_filter_bias);
+	ClassDB::bind_method(D_METHOD("set_mask_filter_grow", "grow"), &OpenXRMetaEnvironmentDepth::set_mask_filter_grow);
+	ClassDB::bind_method(D_METHOD("get_mask_filter_grow"), &OpenXRMetaEnvironmentDepth::get_mask_filter_grow);
 	ClassDB::bind_method(D_METHOD("set_mask_filter_resolution_scale", "scale"), &OpenXRMetaEnvironmentDepth::set_mask_filter_resolution_scale);
 	ClassDB::bind_method(D_METHOD("get_mask_filter_resolution_scale"), &OpenXRMetaEnvironmentDepth::get_mask_filter_resolution_scale);
 	ClassDB::bind_method(D_METHOD("set_mask_filter_update_rate", "rate"), &OpenXRMetaEnvironmentDepth::set_mask_filter_update_rate);
@@ -135,6 +169,7 @@ void OpenXRMetaEnvironmentDepth::_bind_methods() {
 	ADD_GROUP("Mask Mesh Filter", "mask_filter_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "mask_filter_enabled"), "set_mask_filter_enabled", "get_mask_filter_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mask_filter_bias", PROPERTY_HINT_RANGE, "0.0,0.25,0.001,suffix:m"), "set_mask_filter_bias", "get_mask_filter_bias");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mask_filter_grow", PROPERTY_HINT_RANGE, "-0.25,0.25,0.001,suffix:m"), "set_mask_filter_grow", "get_mask_filter_grow");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mask_filter_resolution_scale", PROPERTY_HINT_RANGE, "0.25,1.0,0.05"), "set_mask_filter_resolution_scale", "get_mask_filter_resolution_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mask_filter_update_rate", PROPERTY_HINT_RANGE, "1.0,90.0,1.0,suffix:Hz"), "set_mask_filter_update_rate", "get_mask_filter_update_rate");
 
@@ -209,6 +244,23 @@ void OpenXRMetaEnvironmentDepth::set_mask_filter_bias(float p_bias) {
 
 float OpenXRMetaEnvironmentDepth::get_mask_filter_bias() const {
 	return mask_filter_bias;
+}
+
+void OpenXRMetaEnvironmentDepth::set_mask_filter_grow(float p_grow) {
+	mask_filter_grow = CLAMP(p_grow, -0.25f, 0.25f);
+	XRServer *xr_server = XRServer::get_singleton();
+	mask_filter_world_scale = xr_server ? static_cast<float>(xr_server->get_world_scale()) : 1.0f;
+	for (int eye = 0; eye < 2; eye++) {
+		if (mask_materials[eye].is_valid()) {
+			mask_materials[eye]->set_shader_parameter("mask_filter_grow", mask_filter_grow * mask_filter_world_scale);
+		}
+	}
+	mask_viewport_dirty = true;
+	_request_mask_viewport_update();
+}
+
+float OpenXRMetaEnvironmentDepth::get_mask_filter_grow() const {
+	return mask_filter_grow;
 }
 
 void OpenXRMetaEnvironmentDepth::set_mask_filter_resolution_scale(float p_scale) {
@@ -338,6 +390,7 @@ void OpenXRMetaEnvironmentDepth::_ensure_mask_resources() {
 		mask_materials[eye]->set_shader(mask_shader);
 		mask_materials[eye]->set_shader_parameter("mask_view_index", eye);
 		mask_materials[eye]->set_shader_parameter("mask_filter_bias", mask_filter_bias * mask_filter_world_scale);
+		mask_materials[eye]->set_shader_parameter("mask_filter_grow", mask_filter_grow * mask_filter_world_scale);
 	}
 
 	mask_scenario = rs->scenario_create();
@@ -358,8 +411,8 @@ void OpenXRMetaEnvironmentDepth::_ensure_mask_resources() {
 	}
 	rs->viewport_set_scenario(mask_viewport, mask_scenario);
 	rs->viewport_attach_camera(mask_viewport, mask_camera);
-	// The mask stores packed depth rather than display color. Keep the target
-	// in the lower-bandwidth LDR path; the sampler decodes its sRGB storage.
+	// Store the compensated packed depth in RGBA8. This halves color-target
+	// bandwidth versus RGBA16F while preserving the intended numeric bytes.
 	rs->viewport_set_use_hdr_2d(mask_viewport, false);
 	rs->viewport_set_msaa_3d(mask_viewport, RenderingServer::VIEWPORT_MSAA_DISABLED);
 	rs->viewport_set_use_taa(mask_viewport, false);
@@ -468,6 +521,7 @@ void OpenXRMetaEnvironmentDepth::_sync_mask_meshes() {
 		for (int eye = 0; eye < 2; eye++) {
 			if (mask_materials[eye].is_valid()) {
 				mask_materials[eye]->set_shader_parameter("mask_filter_bias", mask_filter_bias * mask_filter_world_scale);
+				mask_materials[eye]->set_shader_parameter("mask_filter_grow", mask_filter_grow * mask_filter_world_scale);
 			}
 		}
 		mask_viewport_dirty = true;

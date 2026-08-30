@@ -94,7 +94,7 @@ global uniform highp mat4 META_ENVIRONMENT_DEPTH_TO_CAMERA_PROJECTION_LEFT;
 global uniform highp mat4 META_ENVIRONMENT_DEPTH_TO_CAMERA_PROJECTION_RIGHT;
 #ifdef USE_MASK_FILTER
 uniform highp sampler2DArray filtered_depth_texture : filter_nearest, repeat_disable, hint_default_black;
-uniform highp sampler2D mask_depth_texture : filter_nearest, repeat_disable, source_color, hint_default_black;
+uniform highp sampler2D mask_depth_texture : filter_nearest, repeat_disable, hint_default_black;
 // 0: disabled, 1: GPU-prefiltered depth, 2: legacy per-fragment mask fallback.
 uniform int mask_filter_mode = 0;
 #endif // USE_MASK_FILTER
@@ -301,7 +301,7 @@ float get_depth_bilinear(vec2 uv, uint view_index) {
 #endif // USE_BILINEAR_FILTERING
 #ifdef USE_MASK_FILTER
 float decode_mask_depth(vec3 encoded_depth) {
-	return dot(encoded_depth, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+	return min(dot(encoded_depth, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)), 1.0);
 }
 highp float get_mask_depth(vec2 uv, uint view_index) {
 	highp vec2 atlas_uv = vec2(uv.x * 0.5 + float(view_index) * 0.5, uv.y);
@@ -404,7 +404,7 @@ layout(set = 0, binding = 1) uniform sampler2D mask_depth_texture;
 layout(OUTPUT_IMAGE_FORMAT, set = 0, binding = 2) uniform restrict writeonly image2DArray filtered_depth_texture;
 
 float decode_mask_depth(vec3 encoded_depth) {
-	return dot(encoded_depth, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
+	return min(dot(encoded_depth, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)), 1.0);
 }
 
 void main() {
@@ -1127,7 +1127,9 @@ bool OpenXRMetaEnvironmentDepthExtension::_ensure_mask_prefilter_resources_rt() 
 		return false;
 	}
 
-	const RID mask_rd_texture = rs->texture_get_rd_texture(reprojection_mask_texture, true);
+	// The LDR shader precompensates Godot's linear-to-sRGB output conversion,
+	// leaving numeric RGB8 bytes. Read the raw UNORM view so they stay numeric.
+	const RID mask_rd_texture = rs->texture_get_rd_texture(reprojection_mask_texture, false);
 	if (!mask_rd_texture.is_valid()) {
 		return false;
 	}
