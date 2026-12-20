@@ -448,13 +448,19 @@ float get_depth_bilinear(vec2 uv, int view_index) {
 	vec2 texture_size = vec2(textureSize(source_depth_texture, 0).xy);
 	vec2 p = uv * texture_size - vec2(0.5);
 	vec2 f = fract(p);
-	ivec2 i = ivec2(floor(p));
-	ivec2 max_pixel = ivec2(texture_size) - ivec2(1);
 
-	float d00 = texelFetch(source_depth_texture, ivec3(clamp(i, ivec2(0), max_pixel), view_index), 0).r;
-	float d10 = texelFetch(source_depth_texture, ivec3(clamp(i + ivec2(1, 0), ivec2(0), max_pixel), view_index), 0).r;
-	float d01 = texelFetch(source_depth_texture, ivec3(clamp(i + ivec2(0, 1), ivec2(0), max_pixel), view_index), 0).r;
-	float d11 = texelFetch(source_depth_texture, ivec3(clamp(i + ivec2(1, 1), ivec2(0), max_pixel), view_index), 0).r;
+	// GLSL returns gather components in the order (i0,j1), (i1,j1),
+	// (i1,j0), (i0,j0). Keep the scalar names below mapped exactly like the
+	// previous four texelFetch() calls so all validity and discontinuity logic
+	// remains unchanged. The clamp-to-edge sampler handles border texels.
+	vec4 gathered_depth = textureGather(
+			source_depth_texture,
+			vec3(uv, float(view_index)),
+			0);
+	float d00 = gathered_depth.w;
+	float d10 = gathered_depth.z;
+	float d01 = gathered_depth.x;
+	float d11 = gathered_depth.y;
 
 	float w00 = (1.0 - f.x) * (1.0 - f.y);
 	float w10 = f.x * (1.0 - f.y);
@@ -525,6 +531,13 @@ float get_depth_bilinear(vec2 uv, int view_index) {
 }
 #endif
 
+float sample_source_depth_nearest(vec2 uv, int view_index) {
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+		return 0.0;
+	}
+	return texture(source_depth_texture, vec3(uv, float(view_index))).r;
+}
+
 float sample_source_depth(vec2 uv, int view_index) {
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		return 0.0;
@@ -555,7 +568,9 @@ void main() {
 	vec2 depth_uv = depth_clip.xy * 0.5 + 0.5;
 
 	float camera_depth = 0.0;
-	float depth = sample_source_depth(depth_uv, view_index);
+	// The initial lookup only estimates camera-space Z. Use one nearest sample
+	// here and reserve the edge-aware 2x2 filter for the refined lookup below.
+	float depth = sample_source_depth_nearest(depth_uv, view_index);
 	if (depth != 0.0) {
 		vec4 camera_clip = params.depth_to_camera[view_index] * vec4(depth_clip.xy, depth * 2.0 - 1.0, 1.0);
 
